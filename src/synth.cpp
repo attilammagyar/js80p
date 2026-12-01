@@ -2255,7 +2255,9 @@ void Synth::note_off(
         return;
     }
 
-    midi_note_to_voice_assignments[channel][note] = INVALID_VOICE;
+    if (!is_retriggering()) {
+        midi_note_to_voice_assignments[channel][note] = INVALID_VOICE;
+    }
 
     Number const velocity_float = midi_byte_to_float(velocity);
 
@@ -2904,7 +2906,12 @@ Sample const* const* Synth::initialize_rendering(
     samples_since_gc += sample_count;
 
     if (samples_since_gc > samples_between_gc) {
-        garbage_collect_voices();
+        if (is_polyphonic() && is_retriggering()) {
+            garbage_collect_voices<true>();
+        } else {
+            garbage_collect_voices<false>();
+        }
+
         samples_since_gc = 0;
     }
 
@@ -2944,6 +2951,7 @@ Sample const* const* Synth::initialize_rendering(
 }
 
 
+template<bool is_retriggering_>
 void Synth::garbage_collect_voices() noexcept
 {
     Modulator* const* const modulators = this->modulators;
@@ -2954,21 +2962,35 @@ void Synth::garbage_collect_voices() noexcept
         Midi::Note note;
 
         Modulator* const modulator = modulators[voice];
-        bool const modulator_decayed = modulator->has_decayed_before_note_off();
+        bool modulator_decayed = modulator->has_decayed_before_note_off();
 
         if (modulator_decayed) {
             note = modulator->get_note();
             channel = modulator->get_channel();
             modulator->cancel_note();
+        } else if constexpr (is_retriggering_) {
+            modulator_decayed = !modulator->is_on();
+
+            if (modulator_decayed) {
+                note = modulator->get_note();
+                channel = modulator->get_channel();
+            }
         }
 
         Carrier* const carrier = carriers[voice];
-        bool const carrier_decayed = carrier->has_decayed_before_note_off();
+        bool carrier_decayed = carrier->has_decayed_before_note_off();
 
         if (carrier_decayed) {
             note = carrier->get_note();
             channel = carrier->get_channel();
             carrier->cancel_note();
+        } else if constexpr (is_retriggering_) {
+            carrier_decayed = !carrier->is_on();
+
+            if (carrier_decayed) {
+                note = carrier->get_note();
+                channel = carrier->get_channel();
+            }
         }
 
         if (modulator_decayed && carrier_decayed) {

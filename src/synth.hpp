@@ -1960,6 +1960,7 @@ class Synth : public Midi::EventHandler, public SignalProducer
 
         void update_param_states() noexcept;
 
+        template<bool is_retriggering_>
         void garbage_collect_voices() noexcept;
 
         std::string const to_string(Integer const) const noexcept;
